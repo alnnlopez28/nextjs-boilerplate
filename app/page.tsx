@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 type Habit = {
   id: string;
@@ -49,7 +49,7 @@ const cls = {
   card: "rounded-2xl border border-zinc-800 bg-zinc-900 p-5",
   input: "w-full rounded-xl border border-zinc-700 bg-zinc-800 p-3 text-white",
   primary:
-    "rounded-xl bg-blue-500 px-4 py-3 font-bold text-black disabled:opacity-40",
+    "rounded-xl bg-blue-500 px-4 py-3 font-bold text-white disabled:opacity-40",
   secondary:
     "rounded-xl bg-zinc-800 px-4 py-2 text-sm font-semibold disabled:opacity-40",
 };
@@ -59,8 +59,10 @@ export default function Home() {
   const [habits, setHabits] = useState<Habit[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [ready, setReady] = useState(false);
+
   const [editing, setEditing] = useState<string | null>(null);
   const [form, setForm] = useState(false);
+
   const [kind, setKind] = useState<"mark" | "total" | "habit">("mark");
   const [name, setName] = useState("");
   const [target, setTarget] = useState("10");
@@ -68,12 +70,17 @@ export default function Home() {
   const [habitId, setHabitId] = useState("");
   const [duration, setDuration] = useState("30");
   const [end, setEnd] = useState(addDays(30));
+
   const [message, setMessage] = useState("");
+
   const [habitForm, setHabitForm] = useState(false);
   const [habitName, setHabitName] = useState("");
   const [habitTarget, setHabitTarget] = useState("1");
   const [habitUnit, setHabitUnit] = useState("veces");
+
   const [entry, setEntry] = useState<Record<string, string>>({});
+
+  // Cargar datos guardados
 
   useEffect(() => {
     try {
@@ -96,31 +103,53 @@ export default function Home() {
     setReady(true);
   }, []);
 
+  // Guardar hábitos
+
   useEffect(() => {
-    if (ready)
-      localStorage.setItem("hevy-goals-habits", JSON.stringify(habits));
+    if (ready) {
+      localStorage.setItem(
+        "hevy-goals-habits",
+        JSON.stringify(habits)
+      );
+    }
   }, [habits, ready]);
 
+  // Guardar propósitos
+
   useEffect(() => {
-    if (ready)
-      localStorage.setItem("hevy-goals-goals", JSON.stringify(goals));
+    if (ready) {
+      localStorage.setItem(
+        "hevy-goals-goals",
+        JSON.stringify(goals)
+      );
+    }
   }, [goals, ready]);
 
+  // Calcular progreso
+
   const progress = (g: Goal) => {
-    if (g.type === "sport") return Number(g.progress) || 0;
+    if (g.type === "sport") {
+      return Number(g.progress) || 0;
+    }
 
     const h = habits.find((x) => x.id === g.habitId);
+
     if (!h) return 0;
 
     return Object.entries(h.records || {}).filter(
       ([date, n]) =>
-        date >= g.start && date <= g.end && n >= h.target
+        date >= g.start &&
+        date <= g.end &&
+        n >= h.target
     ).length;
   };
 
   const complete = (g: Goal) => progress(g) >= g.target;
+
   const completed = goals.filter(complete);
   const active = goals.filter((g) => !complete(g));
+
+  // Reiniciar formulario
 
   function resetForm() {
     setEditing(null);
@@ -133,6 +162,8 @@ export default function Home() {
     setEnd(addDays(30));
     setForm(false);
   }
+
+  // Editar propósito
 
   function editGoal(g: Goal) {
     setEditing(g.id);
@@ -147,12 +178,17 @@ export default function Home() {
     setTab("goals");
   }
 
-  function saveGoal(e: React.FormEvent) {
+  // Crear o guardar propósito
+
+  function saveGoal(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
     const n = Number(target);
+
     const finalEnd =
-      duration === "custom" ? end : addDays(Number(duration));
+      duration === "custom"
+        ? end
+        : addDays(Number(duration));
 
     if (
       !Number.isFinite(n) ||
@@ -186,18 +222,31 @@ export default function Home() {
 
     const next: Goal = {
       id: editing || id(),
+
       name:
         kind === "habit"
           ? `Completar ${h?.name}`
           : name.trim(),
+
       type: kind === "habit" ? "habit" : "sport",
+
       mode: kind === "habit" ? undefined : kind,
+
       habitId: kind === "habit" ? habitId : undefined,
+
       target: n,
+
       progress: old?.progress || 0,
-      unit: kind === "habit" ? "días" : unit.trim() || "unidades",
+
+      unit:
+        kind === "habit"
+          ? "días"
+          : unit.trim() || "unidades",
+
       start: old?.start || day(),
+
       end: finalEnd,
+
       completedAt: old?.completedAt,
     };
 
@@ -216,6 +265,8 @@ export default function Home() {
     resetForm();
   }
 
+  // Eliminar propósito
+
   function removeGoal(g: Goal) {
     if (
       window.confirm(
@@ -223,11 +274,16 @@ export default function Home() {
       )
     ) {
       setGoals((prev) => prev.filter((x) => x.id !== g.id));
+
       setMessage("Propósito eliminado.");
 
-      if (editing === g.id) resetForm();
+      if (editing === g.id) {
+        resetForm();
+      }
     }
   }
+
+  // Registrar progreso deportivo
 
   function saveProgress(g: Goal) {
     const raw = entry[g.id];
@@ -264,7 +320,10 @@ export default function Home() {
       )
     );
 
-    setEntry((prev) => ({ ...prev, [g.id]: "" }));
+    setEntry((prev) => ({
+      ...prev,
+      [g.id]: "",
+    }));
 
     setMessage(
       hit
@@ -275,7 +334,9 @@ export default function Home() {
     );
   }
 
-  function addHabit(e: React.FormEvent) {
+  // Crear hábito
+
+  function addHabit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
     const n = Number(habitTarget);
@@ -284,8 +345,9 @@ export default function Home() {
       !habitName.trim() ||
       !Number.isInteger(n) ||
       n <= 0
-    )
+    ) {
       return;
+    }
 
     setHabits((prev) => [
       ...prev,
@@ -302,6 +364,8 @@ export default function Home() {
     setHabitTarget("1");
     setHabitForm(false);
   }
+
+  // Actualizar hábito diario
 
   function changeHabit(h: Habit, delta: number) {
     setHabits((prev) =>
@@ -337,6 +401,8 @@ export default function Home() {
     <main className="min-h-screen bg-black pb-28 text-white">
       <div className="mx-auto max-w-xl px-4 pt-8">
 
+        {/* CABECERA */}
+
         <header className="mb-8">
           <p className="text-xs font-bold tracking-widest text-blue-500">
             TU PROGRESO IMPORTA
@@ -347,9 +413,11 @@ export default function Home() {
           </h1>
 
           <p className="mt-2 text-zinc-400">
-            You can have results or excuses, not both-Arnold Schwarzenegger.
+            You can have results or excuses, not both - Arnold Schwarzenegger.
           </p>
         </header>
+
+        {/* MENSAJES */}
 
         {message && (
           <div
@@ -368,6 +436,8 @@ export default function Home() {
           </div>
         )}
 
+        {/* PESTAÑA PROPÓSITOS */}
+
         {tab === "goals" && (
           <section className="space-y-5">
 
@@ -380,8 +450,9 @@ export default function Home() {
                 type="button"
                 className={cls.primary}
                 onClick={() => {
-                  if (form) resetForm();
-                  else {
+                  if (form) {
+                    resetForm();
+                  } else {
                     resetForm();
                     setForm(true);
                   }
@@ -390,6 +461,8 @@ export default function Home() {
                 {form ? "Cancelar" : "+ Crear"}
               </button>
             </div>
+
+            {/* FORMULARIO PROPÓSITO */}
 
             {form && (
               <form
@@ -545,6 +618,8 @@ export default function Home() {
               </p>
             )}
 
+            {/* LISTA DE PROPÓSITOS ACTIVOS */}
+
             {active.map((g) => {
               const p = progress(g);
               const pct = Math.min(
@@ -559,10 +634,10 @@ export default function Home() {
                     <div>
                       <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-blue-400">
                         {g.type === "habit"
-                          ? "Hábito"
+                          ? "Frecuencia"
                           : g.mode === "total"
-                            ? "Acumulativo"
-                            : "Marca personal"}
+                            ? "Acumulación"
+                            : "Repeticiones"}
                       </p>
 
                       <h3 className="text-lg font-bold">
@@ -656,6 +731,8 @@ export default function Home() {
             })}
           </section>
         )}
+
+        {/* PESTAÑA HÁBITOS */}
 
         {tab === "habits" && (
           <section className="space-y-5">
@@ -792,10 +869,12 @@ export default function Home() {
           </section>
         )}
 
+        {/* PESTAÑA LOGROS */}
+
         {tab === "achievements" && (
           <section className="space-y-5">
             <h2 className="text-2xl font-bold">
-              🏆💪🏻 Logros
+              🏆 💪🏻 Logros
             </h2>
 
             <div className={cls.card}>
@@ -845,6 +924,8 @@ export default function Home() {
           </section>
         )}
       </div>
+
+      {/* NAVEGACIÓN INFERIOR */}
 
       <nav
         aria-label="Navegación principal"
