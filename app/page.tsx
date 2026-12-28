@@ -1,6 +1,12 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { Figtree } from "next/font/google";
+
+const figtree = Figtree({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800", "900"],
+});
 
 type Habit = {
   id: string;
@@ -409,14 +415,14 @@ export default function Home() {
 
   if (!ready) {
     return (
-      <main className="min-h-screen bg-black p-8 text-white">
+<main className={`min-h-screen bg-black pb-28 text-white ${figtree.className}`}>
         Cargando...
       </main>
     );
   }
 
   return (
-    <main className="min-h-screen bg-black pb-28 text-white">
+<main className={`min-h-screen bg-black pb-28 text-white ${figtree.className}`}>
       <div className="mx-auto max-w-xl px-4 pt-8">
         <header className="mb-8">
           <p className="text-xs font-bold tracking-widest text-blue-500">
