@@ -549,7 +549,7 @@ export default function Home() {
         {tab === "goals" && (
           <section className="space-y-5">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="text-2xl font-bold">🎯 Propósitos</h2>
+              <h2 className="text-2xl font-bold">Propósitos 🎯</h2>
 
               <button
                 type="button"
@@ -828,7 +828,7 @@ export default function Home() {
         {tab === "habits" && (
           <section className="space-y-5">
             <div className="flex items-center justify-between">
-              <h2 className="text-2xl font-bold">✅ Hábitos</h2>
+              <h2 className="text-2xl font-bold">Hábitos ✅</h2>
 
               <button
                 type="button"
@@ -1010,7 +1010,7 @@ export default function Home() {
         {/* Pestaña logros */}
         {tab === "achievements" && (
           <section className="space-y-5">
-            <h2 className="text-2xl font-bold">🏆 💪🏻 Logros</h2>
+            <h2 className="text-2xl font-bold">Logros🏆💪🏻 </h2>
 
             <div className={cls.card}>
               <strong className="text-3xl text-blue-500">
