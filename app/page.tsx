@@ -8,11 +8,14 @@ const figtree = Figtree({
   weight: ["400", "500", "600", "700", "800", "900"],
 });
 
+type HabitPeriod = "day" | "week" | "month";
+
 type Habit = {
   id: string;
   name: string;
   target: number;
   unit: string;
+  period: HabitPeriod;
   records: Record<string, number>;
 };
 
@@ -31,88 +34,100 @@ type Goal = {
 };
 
 type Tab = "goals" | "habits" | "achievements";
-type GoalKind = "mark" | "total" | "habit";
 
-const HABITS_STORAGE_KEY = "hevy-goals-habits";
-const GOALS_STORAGE_KEY = "hevy-goals-goals";
-const MILLISECONDS_PER_DAY = 86_400_000;
+const day = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-const day = (date = new Date()) =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-
-const addDays = (amount: number) => {
-  const date = new Date();
-  date.setDate(date.getDate() + amount);
-  return day(date);
+const addDays = (n: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return day(d);
 };
 
 const daysLeft = (end: string) =>
   Math.ceil(
-    (new Date(`${end}T12:00:00`).getTime() -
-      new Date(`${day()}T12:00:00`).getTime()) /
-      MILLISECONDS_PER_DAY
+    (new Date(end + "T12:00:00").getTime() -
+      new Date(day() + "T12:00:00").getTime()) /
+      86400000
   );
 
-const createId = () => {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID();
+const id = () => crypto.randomUUID();
+
+const periodKey = (date: Date, period: HabitPeriod) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+
+  if (period === "day") {
+    const dateOfMonth = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${dateOfMonth}`;
   }
 
-  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  if (period === "month") {
+    return `${year}-${month}`;
+  }
+
+  // La semana empieza el lunes.
+  const monday = new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate()
+  );
+  const daysSinceMonday = (monday.getDay() + 6) % 7;
+  monday.setDate(monday.getDate() - daysSinceMonday);
+
+  const mondayMonth = String(monday.getMonth() + 1).padStart(2, "0");
+  const mondayDay = String(monday.getDate()).padStart(2, "0");
+
+  return `${monday.getFullYear()}-${mondayMonth}-${mondayDay}`;
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+const currentPeriodKey = (period: HabitPeriod) =>
+  periodKey(new Date(), period);
 
-function loadArray<T>(key: string, validate: (value: unknown) => value is T): T[] {
-  try {
-    const stored = localStorage.getItem(key);
-    if (!stored) return [];
+const previousPeriodKey = (
+  period: HabitPeriod,
+  periodsAgo: number
+) => {
+  const date = new Date();
 
-    const parsed: unknown = JSON.parse(stored);
-    return Array.isArray(parsed) ? parsed.filter(validate) : [];
-  } catch {
-    return [];
+  if (period === "day") {
+    date.setDate(date.getDate() - periodsAgo);
+  } else if (period === "week") {
+    date.setDate(date.getDate() - 7 * periodsAgo);
+  } else {
+    date.setMonth(date.getMonth() - periodsAgo);
   }
-}
 
-function isHabit(value: unknown): value is Habit {
-  if (!isRecord(value)) return false;
+  return periodKey(date, period);
+};
 
-  return (
-    typeof value.id === "string" &&
-    typeof value.name === "string" &&
-    typeof value.target === "number" &&
-    Number.isFinite(value.target) &&
-    value.target > 0 &&
-    typeof value.unit === "string" &&
-    isRecord(value.records)
-  );
-}
+const getHabitStreak = (habit: Habit) => {
+  let streak = 0;
+  let periodsAgo = 0;
 
-function isGoal(value: unknown): value is Goal {
-  if (!isRecord(value)) return false;
+  // La racha actual sigue activa mientras el periodo actual
+  // todavía no haya terminado.
+  if (
+    (habit.records?.[currentPeriodKey(habit.period)] || 0) <
+    habit.target
+  ) {
+    periodsAgo = 1;
+  }
 
-  return (
-    typeof value.id === "string" &&
-    typeof value.name === "string" &&
-    (value.type === "sport" || value.type === "habit") &&
-    (value.mode === undefined ||
-      value.mode === "mark" ||
-      value.mode === "total") &&
-    typeof value.target === "number" &&
-    Number.isFinite(value.target) &&
-    value.target > 0 &&
-    typeof value.progress === "number" &&
-    Number.isFinite(value.progress) &&
-    typeof value.unit === "string" &&
-    typeof value.start === "string" &&
-    typeof value.end === "string" &&
-    (value.habitId === undefined || typeof value.habitId === "string") &&
-    (value.completedAt === undefined ||
-      typeof value.completedAt === "string")
-  );
-}
+  while (true) {
+    const key = previousPeriodKey(habit.period, periodsAgo);
+    const value = habit.records?.[key] || 0;
+
+    if (value < habit.target) {
+      break;
+    }
+
+    streak++;
+    periodsAgo++;
+  }
+
+  return streak;
+};
 
 const cls = {
   card: "rounded-2xl border border-zinc-800 bg-zinc-900 p-5",
@@ -132,7 +147,7 @@ export default function Home() {
   const [editing, setEditing] = useState<string | null>(null);
   const [form, setForm] = useState(false);
 
-  const [kind, setKind] = useState<GoalKind>("mark");
+  const [kind, setKind] = useState<"mark" | "total" | "habit">("mark");
   const [name, setName] = useState("");
   const [target, setTarget] = useState("10");
   const [unit, setUnit] = useState("repeticiones");
@@ -146,71 +161,96 @@ export default function Home() {
   const [habitName, setHabitName] = useState("");
   const [habitTarget, setHabitTarget] = useState("1");
   const [habitUnit, setHabitUnit] = useState("veces");
+  const [habitPeriod, setHabitPeriod] =
+    useState<HabitPeriod>("day");
 
   const [entry, setEntry] = useState<Record<string, string>>({});
 
-  // Valida los datos persistidos antes de utilizarlos.
+  // Cargar datos guardados.
   useEffect(() => {
-    const loadedHabits = loadArray(HABITS_STORAGE_KEY, isHabit);
-    const loadedGoals = loadArray(GOALS_STORAGE_KEY, isGoal);
+    try {
+      const savedHabits = localStorage.getItem("hevy-goals-habits");
+      const savedGoals = localStorage.getItem("hevy-goals-goals");
 
-    setHabits(loadedHabits);
-    setGoals(loadedGoals);
-    setReady(true);
+      if (savedHabits) {
+        const parsed: unknown = JSON.parse(savedHabits);
 
-    if (
-      localStorage.getItem(HABITS_STORAGE_KEY) &&
-      loadedHabits.length === 0
-    ) {
+        if (Array.isArray(parsed)) {
+          const compatibleHabits: Habit[] = parsed.map((habit) => ({
+            ...habit,
+            // Los hábitos guardados antes de añadir periodos
+            // se consideran diarios.
+            period:
+              habit.period === "week" || habit.period === "month"
+                ? habit.period
+                : "day",
+            records: habit.records || {},
+          }));
+
+          setHabits(compatibleHabits);
+        }
+      }
+
+      if (savedGoals) {
+        const parsed: unknown = JSON.parse(savedGoals);
+
+        if (Array.isArray(parsed)) {
+          setGoals(parsed);
+        }
+      }
+    } catch {
       setMessage("No se pudieron leer algunos datos guardados.");
     }
+
+    setReady(true);
   }, []);
 
-  // No se escribe en localStorage hasta terminar la carga inicial.
+  // Guardar hábitos.
   useEffect(() => {
-    if (!ready) return;
-
-    try {
-      localStorage.setItem(HABITS_STORAGE_KEY, JSON.stringify(habits));
-    } catch {
-      setMessage("No se pudieron guardar los hábitos.");
+    if (ready) {
+      localStorage.setItem(
+        "hevy-goals-habits",
+        JSON.stringify(habits)
+      );
     }
   }, [habits, ready]);
 
+  // Guardar propósitos.
   useEffect(() => {
-    if (!ready) return;
-
-    try {
-      localStorage.setItem(GOALS_STORAGE_KEY, JSON.stringify(goals));
-    } catch {
-      setMessage("No se pudieron guardar los propósitos.");
+    if (ready) {
+      localStorage.setItem(
+        "hevy-goals-goals",
+        JSON.stringify(goals)
+      );
     }
   }, [goals, ready]);
 
-  function progress(goal: Goal) {
+  // Calcular progreso.
+  const progress = (goal: Goal) => {
     if (goal.type === "sport") {
       return Number(goal.progress) || 0;
     }
 
     const habit = habits.find((item) => item.id === goal.habitId);
-    if (!habit) return 0;
+
+    if (!habit) {
+      return 0;
+    }
 
     return Object.entries(habit.records || {}).filter(
       ([date, amount]) =>
         date >= goal.start &&
         date <= goal.end &&
-        typeof amount === "number" &&
         amount >= habit.target
     ).length;
-  }
+  };
 
-  function isComplete(goal: Goal) {
-    return progress(goal) >= goal.target;
-  }
+  const complete = (goal: Goal) => progress(goal) >= goal.target;
 
-  const completed = goals.filter(isComplete);
-  const active = goals.filter((goal) => !isComplete(goal));
+  const completed = goals.filter(complete);
+  const active = goals.filter((goal) => !complete(goal));
 
+  // Reiniciar formulario de propósito.
   function resetForm() {
     setEditing(null);
     setKind("mark");
@@ -223,9 +263,12 @@ export default function Home() {
     setForm(false);
   }
 
+  // Editar propósito.
   function editGoal(goal: Goal) {
     setEditing(goal.id);
-    setKind(goal.type === "habit" ? "habit" : goal.mode || "mark");
+    setKind(
+      goal.type === "habit" ? "habit" : goal.mode || "mark"
+    );
     setName(goal.name);
     setTarget(String(goal.target));
     setUnit(goal.unit);
@@ -236,8 +279,9 @@ export default function Home() {
     setTab("goals");
   }
 
-  function saveGoal(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  // Crear o guardar propósito.
+  function saveGoal(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
 
     const amount = Number(target);
     const finalEnd =
@@ -252,7 +296,7 @@ export default function Home() {
       return;
     }
 
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(finalEnd) || finalEnd < day()) {
+    if (finalEnd < day()) {
       setMessage("La fecha límite no puede estar en el pasado.");
       return;
     }
@@ -270,51 +314,64 @@ export default function Home() {
       return;
     }
 
-    const previous = goals.find((goal) => goal.id === editing);
-    const selectedHabit = habits.find((habit) => habit.id === habitId);
+    const oldGoal = goals.find((goal) => goal.id === editing);
+    const selectedHabit = habits.find(
+      (habit) => habit.id === habitId
+    );
 
-    const next: Goal = {
-      id: editing || createId(),
+    const nextGoal: Goal = {
+      id: editing || id(),
       name:
         kind === "habit"
-          ? `Completar ${selectedHabit?.name ?? "hábito"}`
+          ? `Completar ${selectedHabit?.name}`
           : name.trim(),
       type: kind === "habit" ? "habit" : "sport",
       mode: kind === "habit" ? undefined : kind,
       habitId: kind === "habit" ? habitId : undefined,
       target: amount,
-      progress: previous?.progress ?? 0,
+      progress: oldGoal?.progress || 0,
       unit: kind === "habit" ? "días" : unit.trim() || "unidades",
-      start: previous?.start || day(),
+      start: oldGoal?.start || day(),
       end: finalEnd,
-      completedAt: previous?.completedAt,
+      completedAt: oldGoal?.completedAt,
     };
 
-    setGoals((current) =>
+    setGoals((previous) =>
       editing
-        ? current.map((goal) => (goal.id === editing ? next : goal))
-        : [...current, next]
+        ? previous.map((goal) =>
+            goal.id === editing ? nextGoal : goal
+          )
+        : [...previous, nextGoal]
     );
 
     setMessage(
-      editing ? "Propósito actualizado." : "¡Nuevo propósito creado!"
+      editing
+        ? "Propósito actualizado."
+        : "¡Nuevo propósito creado!"
     );
+
     resetForm();
   }
 
+  // Eliminar propósito.
   function removeGoal(goal: Goal) {
     if (
       window.confirm(
         `¿Eliminar «${goal.name}»? Esta acción no se puede deshacer.`
       )
     ) {
-      setGoals((current) => current.filter((item) => item.id !== goal.id));
+      setGoals((previous) =>
+        previous.filter((item) => item.id !== goal.id)
+      );
       setMessage("Propósito eliminado.");
 
-      if (editing === goal.id) resetForm();
+      if (editing === goal.id) {
+        resetForm();
+      }
     }
   }
 
+  // Registrar progreso deportivo.
   function saveProgress(goal: Goal) {
     const raw = entry[goal.id];
     const amount = Number(raw);
@@ -336,19 +393,25 @@ export default function Home() {
 
     const hit = next >= goal.target;
 
-    setGoals((current) =>
-      current.map((item) =>
+    setGoals((previous) =>
+      previous.map((item) =>
         item.id === goal.id
           ? {
               ...item,
               progress: next,
-              completedAt: hit ? item.completedAt || day() : undefined,
+              completedAt: hit
+                ? item.completedAt || day()
+                : undefined,
             }
           : item
       )
     );
 
-    setEntry((current) => ({ ...current, [goal.id]: "" }));
+    setEntry((previous) => ({
+      ...previous,
+      [goal.id]: "",
+    }));
+
     setMessage(
       hit
         ? `🏆 ¡Enhorabuena! Has conseguido «${goal.name}».`
@@ -358,8 +421,9 @@ export default function Home() {
     );
   }
 
-  function addHabit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  // Crear hábito.
+  function addHabit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
 
     const amount = Number(habitTarget);
 
@@ -368,17 +432,18 @@ export default function Home() {
       !Number.isInteger(amount) ||
       amount <= 0
     ) {
-      setMessage("Introduce un hábito y una cantidad diaria válida.");
+      setMessage("Completa correctamente los datos del hábito.");
       return;
     }
 
-    setHabits((current) => [
-      ...current,
+    setHabits((previous) => [
+      ...previous,
       {
-        id: createId(),
+        id: id(),
         name: habitName.trim(),
         target: amount,
         unit: habitUnit.trim() || "veces",
+        period: habitPeriod,
         records: {},
       },
     ]);
@@ -386,44 +451,67 @@ export default function Home() {
     setHabitName("");
     setHabitTarget("1");
     setHabitUnit("veces");
+    setHabitPeriod("day");
     setHabitForm(false);
-    setMessage("Hábito creado.");
+    setMessage("¡Hábito creado!");
   }
 
+  // Actualizar progreso del hábito en el periodo actual.
   function changeHabit(habit: Habit, delta: number) {
-    const today = day();
+    const key = currentPeriodKey(habit.period);
 
-    setHabits((current) =>
-      current.map((item) => {
-        if (item.id !== habit.id) return item;
-
-        const currentAmount = item.records?.[today] || 0;
-
-        return {
-          ...item,
-          records: {
-            ...item.records,
-            [today]: Math.max(
-              0,
-              Math.min(item.target, currentAmount + delta)
-            ),
-          },
-        };
-      })
+    setHabits((previous) =>
+      previous.map((item) =>
+        item.id === habit.id
+          ? {
+              ...item,
+              records: {
+                ...item.records,
+                [key]: Math.max(
+                  0,
+                  Math.min(
+                    item.target,
+                    (item.records?.[key] || 0) + delta
+                  )
+                ),
+              },
+            }
+          : item
+      )
     );
+  }
+
+  // Eliminar hábito.
+  function removeHabit(habit: Habit) {
+    if (
+      window.confirm(
+        `¿Eliminar «${habit.name}»? También dejará de contar para los propósitos asociados.`
+      )
+    ) {
+      setHabits((previous) =>
+        previous.filter((item) => item.id !== habit.id)
+      );
+
+      setMessage("Hábito eliminado.");
+    }
   }
 
   if (!ready) {
     return (
-<main className={`min-h-screen bg-black pb-28 text-white ${figtree.className}`}>
+      <main
+        className={`${figtree.className} min-h-screen bg-black p-8 text-white`}
+      >
         Cargando...
       </main>
     );
   }
 
   return (
-<main className={`min-h-screen bg-black pb-28 text-white ${figtree.className}`}>
+    <main
+      className={`${figtree.className} min-h-screen bg-black pb-28 text-white`}
+    >
       <div className="mx-auto max-w-xl px-4 pt-8">
+        {/* Cabecera */}
         <header className="mb-8">
           <p className="text-xs font-bold tracking-widest text-blue-500">
             TU PROGRESO IMPORTA
@@ -434,16 +522,19 @@ export default function Home() {
           </h1>
 
           <p className="mt-2 text-zinc-400">
-            You can have results or excuses, not both - Arnold Schwarzenegger.
+            You can have results or excuses, not both - Arnold
+            Schwarzenegger.
           </p>
         </header>
 
+        {/* Mensajes */}
         {message && (
           <div
             role="status"
             className="mb-5 flex items-start justify-between gap-3 rounded-xl border border-blue-700 bg-blue-950/40 p-3 text-sm"
           >
             <span>{message}</span>
+
             <button
               type="button"
               aria-label="Cerrar aviso"
@@ -454,10 +545,12 @@ export default function Home() {
           </div>
         )}
 
+        {/* Pestaña propósitos */}
         {tab === "goals" && (
           <section className="space-y-5">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-2xl font-bold">🎯 Propósitos</h2>
+
               <button
                 type="button"
                 className={cls.primary}
@@ -474,8 +567,12 @@ export default function Home() {
               </button>
             </div>
 
+            {/* Formulario de propósito */}
             {form && (
-              <form onSubmit={saveGoal} className={`${cls.card} space-y-4`}>
+              <form
+                onSubmit={saveGoal}
+                className={`${cls.card} space-y-4`}
+              >
                 <h3 className="text-xl font-bold">
                   {editing ? "Editar propósito" : "Nuevo propósito"}
                 </h3>
@@ -485,21 +582,19 @@ export default function Home() {
                   <select
                     className={`${cls.input} mt-2`}
                     value={kind}
-                    onChange={(event) =>
-                      setKind(event.target.value as GoalKind)
+                    onChange={(e) =>
+                      setKind(e.target.value as typeof kind)
                     }
                   >
-                  <option value="mark">
-  Repeticiones: alcanzar un número de repeticiones.
-</option>
-
-<option value="total">
-  Acumulación: sumar una cantidad total de actividad.
-</option>
-
-<option value="habit">
-  Frecuencia: completar una actividad X veces.
-</option>
+                    <option value="mark">
+                      Repeticiones: alcanzar un número de repeticiones.
+                    </option>
+                    <option value="total">
+                      Acumulación: sumar una cantidad total de actividad.
+                    </option>
+                    <option value="habit">
+                      Frecuencia: completar una actividad X veces.
+                    </option>
                   </select>
                 </label>
 
@@ -510,9 +605,10 @@ export default function Home() {
                       required
                       className={`${cls.input} mt-2`}
                       value={habitId}
-                      onChange={(event) => setHabitId(event.target.value)}
+                      onChange={(e) => setHabitId(e.target.value)}
                     >
                       <option value="">Selecciona un hábito</option>
+
                       {habits.map((habit) => (
                         <option key={habit.id} value={habit.id}>
                           {habit.name}
@@ -539,7 +635,7 @@ export default function Home() {
                             : "Ej: Completar 100 entrenamientos"
                         }
                         value={name}
-                        onChange={(event) => setName(event.target.value)}
+                        onChange={(e) => setName(e.target.value)}
                       />
                     </label>
 
@@ -548,7 +644,7 @@ export default function Home() {
                       <input
                         className={`${cls.input} mt-2`}
                         value={unit}
-                        onChange={(event) => setUnit(event.target.value)}
+                        onChange={(e) => setUnit(e.target.value)}
                         placeholder="kg, repeticiones, sesiones..."
                       />
                     </label>
@@ -566,7 +662,7 @@ export default function Home() {
                     step={kind === "habit" ? "1" : "any"}
                     className={`${cls.input} mt-2`}
                     value={target}
-                    onChange={(event) => setTarget(event.target.value)}
+                    onChange={(e) => setTarget(e.target.value)}
                   />
                 </label>
 
@@ -575,7 +671,7 @@ export default function Home() {
                   <select
                     className={`${cls.input} mt-2`}
                     value={duration}
-                    onChange={(event) => setDuration(event.target.value)}
+                    onChange={(e) => setDuration(e.target.value)}
                   >
                     <option value="7">1 semana</option>
                     <option value="30">1 mes (30 días)</option>
@@ -595,12 +691,15 @@ export default function Home() {
                       min={day()}
                       className={`${cls.input} mt-2`}
                       value={end}
-                      onChange={(event) => setEnd(event.target.value)}
+                      onChange={(e) => setEnd(e.target.value)}
                     />
                   </label>
                 )}
 
-                <button className={`${cls.primary} w-full`} type="submit">
+                <button
+                  className={`${cls.primary} w-full`}
+                  type="submit"
+                >
                   {editing ? "Guardar cambios" : "Crear propósito"}
                 </button>
               </form>
@@ -612,13 +711,14 @@ export default function Home() {
               </p>
             )}
 
+            {/* Propósitos activos */}
             {active.map((goal) => {
-              const currentProgress = progress(goal);
+              const amount = progress(goal);
               const percentage = Math.min(
                 100,
-                Math.round((currentProgress / goal.target) * 100)
+                Math.round((amount / goal.target) * 100)
               );
-              const remainingDays = daysLeft(goal.end);
+              const left = daysLeft(goal.end);
 
               return (
                 <article key={goal.id} className={cls.card}>
@@ -631,24 +731,23 @@ export default function Home() {
                             ? "Acumulación"
                             : "Repeticiones"}
                       </p>
-                      <h3 className="text-lg font-bold">{goal.name}</h3>
+
+                      <h3 className="text-lg font-bold">
+                        {goal.name}
+                      </h3>
                     </div>
-                    <strong className="text-blue-500">{percentage}%</strong>
+
+                    <strong className="text-blue-500">
+                      {percentage}%
+                    </strong>
                   </div>
 
                   <p className="mt-3 text-sm text-zinc-300">
-                    {currentProgress} / {goal.target} {goal.unit} · Faltan{" "}
-                    {Math.max(0, goal.target - currentProgress)} {goal.unit}
+                    {amount} / {goal.target} {goal.unit} · Faltan{" "}
+                    {Math.max(0, goal.target - amount)} {goal.unit}
                   </p>
 
-                  <div
-                    className="mt-3 h-3 overflow-hidden rounded-full bg-zinc-700"
-                    role="progressbar"
-                    aria-label={`Progreso de ${goal.name}`}
-                    aria-valuemin={0}
-                    aria-valuemax={goal.target}
-                    aria-valuenow={Math.min(currentProgress, goal.target)}
-                  >
+                  <div className="mt-3 h-3 overflow-hidden rounded-full bg-zinc-700">
                     <div
                       className="h-full rounded-full bg-blue-500"
                       style={{ width: `${percentage}%` }}
@@ -656,11 +755,11 @@ export default function Home() {
                   </div>
 
                   <p className="mt-3 text-sm text-zinc-400">
-                    {remainingDays < 0
+                    {left < 0
                       ? "Plazo vencido"
-                      : remainingDays === 0
+                      : left === 0
                         ? "Último día"
-                        : `${remainingDays} días restantes`}{" "}
+                        : `${left} días restantes`}{" "}
                     · Límite: {goal.end}
                   </p>
 
@@ -678,13 +777,14 @@ export default function Home() {
                             : "Nueva marca"
                         }
                         value={entry[goal.id] ?? ""}
-                        onChange={(event) =>
-                          setEntry((current) => ({
-                            ...current,
-                            [goal.id]: event.target.value,
+                        onChange={(e) =>
+                          setEntry((previous) => ({
+                            ...previous,
+                            [goal.id]: e.target.value,
                           }))
                         }
                       />
+
                       <button
                         type="button"
                         className={cls.primary}
@@ -697,7 +797,7 @@ export default function Home() {
 
                   {goal.type === "habit" && (
                     <p className="mt-3 text-sm text-blue-400">
-                      Se actualiza al completar el hábito diario.
+                      Se actualiza al completar el hábito.
                     </p>
                   )}
 
@@ -709,6 +809,7 @@ export default function Home() {
                     >
                       Editar
                     </button>
+
                     <button
                       type="button"
                       className={`${cls.secondary} text-red-400`}
@@ -723,14 +824,16 @@ export default function Home() {
           </section>
         )}
 
+        {/* Pestaña hábitos */}
         {tab === "habits" && (
           <section className="space-y-5">
             <div className="flex items-center justify-between">
               <h2 className="text-2xl font-bold">✅ Hábitos</h2>
+
               <button
                 type="button"
                 className={cls.primary}
-                onClick={() => setHabitForm((current) => !current)}
+                onClick={() => setHabitForm(!habitForm)}
               >
                 {habitForm ? "Cancelar" : "+ Crear"}
               </button>
@@ -750,12 +853,12 @@ export default function Home() {
                     className={`${cls.input} mt-2`}
                     placeholder="Ej: Meditar"
                     value={habitName}
-                    onChange={(event) => setHabitName(event.target.value)}
+                    onChange={(e) => setHabitName(e.target.value)}
                   />
                 </label>
 
                 <label className="block text-sm">
-                  Cantidad diaria
+                  Objetivo por periodo
                   <input
                     required
                     type="number"
@@ -763,7 +866,7 @@ export default function Home() {
                     step="1"
                     className={`${cls.input} mt-2`}
                     value={habitTarget}
-                    onChange={(event) => setHabitTarget(event.target.value)}
+                    onChange={(e) => setHabitTarget(e.target.value)}
                   />
                 </label>
 
@@ -772,13 +875,33 @@ export default function Home() {
                   <input
                     required
                     className={`${cls.input} mt-2`}
-                    placeholder="Minutos, vasos..."
+                    placeholder="Ej: minutos, vasos, veces"
                     value={habitUnit}
-                    onChange={(event) => setHabitUnit(event.target.value)}
+                    onChange={(e) => setHabitUnit(e.target.value)}
                   />
                 </label>
 
-                <button className={`${cls.primary} w-full`} type="submit">
+                <label className="block text-sm">
+                  Frecuencia
+                  <select
+                    className={`${cls.input} mt-2`}
+                    value={habitPeriod}
+                    onChange={(e) =>
+                      setHabitPeriod(
+                        e.target.value as HabitPeriod
+                      )
+                    }
+                  >
+                    <option value="day">Cada día</option>
+                    <option value="week">Cada semana</option>
+                    <option value="month">Cada mes</option>
+                  </select>
+                </label>
+
+                <button
+                  className={`${cls.primary} w-full`}
+                  type="submit"
+                >
                   Guardar hábito
                 </button>
               </form>
@@ -791,65 +914,91 @@ export default function Home() {
             )}
 
             {habits.map((habit) => {
-              const currentAmount = habit.records?.[day()] || 0;
-              const percentage = Math.min(
-                100,
-                (currentAmount / habit.target) * 100
-              );
+              const key = currentPeriodKey(habit.period);
+              const amount = habit.records?.[key] || 0;
+              const streak = getHabitStreak(habit);
+
+              const periodLabel =
+                habit.period === "day"
+                  ? "hoy"
+                  : habit.period === "week"
+                    ? "esta semana"
+                    : "este mes";
+
+              const streakLabel =
+                habit.period === "day"
+                  ? "días"
+                  : habit.period === "week"
+                    ? "semanas"
+                    : "meses";
+
+              const completeForPeriod = amount >= habit.target;
 
               return (
                 <article className={cls.card} key={habit.id}>
                   <div className="flex justify-between gap-3">
                     <h3 className="font-bold">{habit.name}</h3>
+
                     <span
                       className={
-                        currentAmount >= habit.target
+                        completeForPeriod
                           ? "text-green-400"
                           : "text-blue-400"
                       }
                     >
-                      {currentAmount >= habit.target
+                      {completeForPeriod
                         ? "✓ Completado"
                         : "En progreso"}
                     </span>
                   </div>
 
                   <p className="mt-3 text-zinc-400">
-                    {currentAmount} / {habit.target} {habit.unit}
+                    {amount} / {habit.target} {habit.unit} {periodLabel}
                   </p>
 
-                  <div
-                    className="mt-3 h-3 overflow-hidden rounded-full bg-zinc-700"
-                    role="progressbar"
-                    aria-label={`Progreso diario de ${habit.name}`}
-                    aria-valuemin={0}
-                    aria-valuemax={habit.target}
-                    aria-valuenow={Math.min(currentAmount, habit.target)}
-                  >
+                  <div className="mt-3 h-3 overflow-hidden rounded-full bg-zinc-700">
                     <div
                       className="h-full bg-blue-500"
-                      style={{ width: `${percentage}%` }}
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          (amount / habit.target) * 100
+                        )}%`,
+                      }}
                     />
                   </div>
 
-                  <div className="mt-4 flex gap-3">
+                  <p className="mt-3 text-amber-400">
+                    🔥 Racha: {streak} {streakLabel}
+                  </p>
+
+                  <div className="mt-4 flex flex-wrap gap-3">
                     <button
                       type="button"
                       className={cls.secondary}
-                      disabled={currentAmount <= 0}
+                      disabled={amount <= 0}
                       onClick={() => changeHabit(habit, -1)}
                     >
                       −
                     </button>
+
                     <button
                       type="button"
                       className={`${cls.primary} flex-1`}
-                      disabled={currentAmount >= habit.target}
+                      disabled={completeForPeriod}
                       onClick={() => changeHabit(habit, 1)}
                     >
-                      {currentAmount >= habit.target
+                      {completeForPeriod
                         ? "¡Conseguido!"
                         : `+ 1 ${habit.unit}`}
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`${cls.secondary} text-red-400`}
+                      onClick={() => removeHabit(habit)}
+                    >
+                      Eliminar
                     </button>
                   </div>
                 </article>
@@ -858,6 +1007,7 @@ export default function Home() {
           </section>
         )}
 
+        {/* Pestaña logros */}
         {tab === "achievements" && (
           <section className="space-y-5">
             <h2 className="text-2xl font-bold">🏆 💪🏻 Logros</h2>
@@ -878,16 +1028,22 @@ export default function Home() {
             {completed.map((goal) => (
               <article key={goal.id} className={cls.card}>
                 <p className="text-3xl">🏆</p>
-                <h3 className="mt-2 text-xl font-bold">{goal.name}</h3>
+
+                <h3 className="mt-2 text-xl font-bold">
+                  {goal.name}
+                </h3>
+
                 <p className="mt-2 text-green-400">
                   ¡Propósito conseguido!
                 </p>
+
                 <p className="mt-2 text-sm text-zinc-400">
                   Meta: {goal.target} {goal.unit}
                   {goal.completedAt
                     ? ` · Conseguido el ${goal.completedAt}`
                     : ""}
                 </p>
+
                 <button
                   type="button"
                   className={`${cls.secondary} mt-4 text-red-400`}
@@ -901,6 +1057,7 @@ export default function Home() {
         )}
       </div>
 
+      {/* Navegación inferior */}
       <nav
         aria-label="Navegación principal"
         className="fixed inset-x-0 bottom-0 border-t border-zinc-800 bg-zinc-950"
