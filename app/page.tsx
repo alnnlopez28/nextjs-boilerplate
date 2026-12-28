@@ -1,86 +1,169 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+type Habit = {
+  id: string;
+  name: string;
+  target: number;
+  unit: string;
+  records: Record<string, number>;
+};
+
+type Goal = {
+  id: string;
+  name: string;
+  type: "sport" | "habit";
+  habitId?: string;
+  target: number;
+  progress: number;
+  unit: string;
+  start: string;
+  end: string;
+  completedAt?: string;
+};
+
+type Tab = "goals" | "habits" | "achievements";
+
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+const newId = () => crypto.randomUUID();
+
+const dateAfter = (days: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
 export default function Home() {
-  return (
-    <main className="min-h-screen bg-zinc-950 px-5 py-10 text-white">
-      <div className="mx-auto max-w-xl">
+  const [tab, setTab] = useState<Tab>("goals");
+  const [habits, setHabits] = useState<Habit[]>([]);
+  const [goals, setGoals] = useState<Goal[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [showHabitForm, setShowHabitForm] = useState(false);
+  const [showGoalForm, setShowGoalForm] = useState(false);
 
-        <header className="mb-10">
-          <h1 className="text-4xl font-bold">
-            Hevy <span className="text-blue-500">Goals</span>
-          </h1>
-          <p className="mt-3 text-zinc-400">
-            Tus objetivos. Tu progreso. Tu mejor versión.
-          </p>
-        </header>
+  const [habitName, setHabitName] = useState("");
+  const [habitTarget, setHabitTarget] = useState(1);
+  const [habitUnit, setHabitUnit] = useState("veces");
 
-        <section className="mb-8 rounded-2xl bg-zinc-900 p-6">
-          <h2 className="mb-3 text-2xl font-bold">
-            🎯 Mis propósitos
-          </h2>
+  const [goalName, setGoalName] = useState("");
+  const [goalType, setGoalType] = useState<"sport" | "habit">("sport");
+  const [goalTarget, setGoalTarget] = useState(10);
+  const [goalUnit, setGoalUnit] = useState("repeticiones");
+  const [goalHabit, setGoalHabit] = useState("");
+  const [duration, setDuration] = useState("30");
+  const [customEnd, setCustomEnd] = useState(dateAfter(30));
 
-          <p className="mb-5 text-zinc-400">
-            Convierte tus entrenamientos en grandes logros.
-          </p>
+  useEffect(() => {
+    try {
+      const h = localStorage.getItem("hevy-goals-habits");
+      const g = localStorage.getItem("hevy-goals-goals");
 
-          <div className="rounded-xl bg-zinc-800 p-4">
-            <h3 className="font-semibold">
-              💪 Conseguir 15 dominadas
-            </h3>
+      if (h) setHabits(JSON.parse(h));
+      if (g) setGoals(JSON.parse(g));
+    } catch {
+      console.error("No se pudieron recuperar los datos.");
+    }
+    setLoaded(true);
+  }, []);
 
-            <p className="mt-2 text-sm text-zinc-400">
-              Progreso: 12 de 15 repeticiones
-            </p>
+  useEffect(() => {
+    if (!loaded) return;
+    localStorage.setItem("hevy-goals-habits", JSON.stringify(habits));
+  }, [habits, loaded]);
 
-            <div className="mt-3 h-3 rounded-full bg-zinc-700">
-              <div
-                className="h-3 rounded-full bg-blue-500"
-                style={{ width: "80%" }}
-              />
-            </div>
+  useEffect(() => {
+    if (!loaded) return;
+    localStorage.setItem("hevy-goals-goals", JSON.stringify(goals));
+  }, [goals, loaded]);
 
-            <p className="mt-3 text-sm text-blue-400">
-              ¡Solo te faltan 3 repeticiones!
-            </p>
-          </div>
-        </section>
+  function addHabit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!habitName.trim() || habitTarget <= 0) return;
 
-        <section className="mb-8 rounded-2xl bg-zinc-900 p-6">
-          <h2 className="mb-4 text-2xl font-bold">
-            ✅ Mis hábitos
-          </h2>
+    setHabits(prev => [
+      ...prev,
+      {
+        id: newId(),
+        name: habitName.trim(),
+        target: habitTarget,
+        unit: habitUnit.trim() || "veces",
+        records: {}
+      }
+    ]);
 
-          <div className="space-y-4">
-            <label className="flex items-center gap-3">
-              <input type="checkbox" className="h-5 w-5" />
-              🧘 Meditar 10 minutos
-            </label>
+    setHabitName("");
+    setHabitTarget(1);
+    setShowHabitForm(false);
+  }
 
-            <label className="flex items-center gap-3">
-              <input type="checkbox" className="h-5 w-5" />
-              💧 Beber suficiente agua
-            </label>
+  function updateHabit(id: string, amount: number) {
+    setHabits(prev =>
+      prev.map(h => {
+        if (h.id !== id) return h;
 
-            <label className="flex items-center gap-3">
-              <input type="checkbox" className="h-5 w-5" />
-              😴 Dormir 8 horas
-            </label>
-          </div>
-        </section>
+        const current = h.records[today()] || 0;
+        const next = Math.max(0, Math.min(h.target, current + amount));
 
-        <section className="rounded-2xl bg-zinc-900 p-6">
-          <h2 className="mb-3 text-2xl font-bold">
-            🏆 Mis logros
-          </h2>
+        return {
+          ...h,
+          records: {
+            ...h.records,
+            [today()]: next
+          }
+        };
+      })
+    );
+  }
 
-          <p className="text-zinc-400">
-            ¡Cada pequeño progreso cuenta!
-          </p>
+  function addGoal(e: React.FormEvent) {
+    e.preventDefault();
 
-          <div className="mt-4 rounded-xl bg-blue-500/10 p-4 text-blue-400">
-            🎉 ¡Estás cada vez más cerca de tus objetivos!
-          </div>
-        </section>
+    if (goalTarget <= 0) return;
+    if (goalType === "habit" && !goalHabit) return;
+    if (goalType === "sport" && !goalName.trim()) return;
 
-      </div>
-    </main>
-  );
-}
+    const end =
+      duration === "custom"
+        ? customEnd
+        : dateAfter(Number(duration));
+
+    if (end < today()) {
+      alert("La fecha límite no puede estar en el pasado.");
+      return;
+    }
+
+    const selectedHabit = habits.find(h => h.id === goalHabit);
+
+    const name =
+      goalType === "habit"
+        ? `Completar ${selectedHabit?.name || "hábito"}`
+        : goalName.trim();
+
+    setGoals(prev => [
+      ...prev,
+      {
+        id: newId(),
+        name,
+        type: goalType,
+        habitId: goalType === "habit" ? goalHabit : undefined,
+        target: goalTarget,
+        progress: 0,
+        unit: goalType === "habit" ? "días" : goalUnit,
+        start: today(),
+        end
+      }
+    ]);
+
+    setGoalName("");
+    setGoalTarget(10);
+    setShowGoalForm(false);
+  }
+
+  function updateSportGoal(id: string, value: number) {
+    setGoals(prev =>
+   
