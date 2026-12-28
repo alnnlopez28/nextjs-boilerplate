@@ -483,15 +483,17 @@ export default function Home() {
                       setKind(event.target.value as GoalKind)
                     }
                   >
-                    <option value="mark">
-                      Repeticiones: alcanzar un número de repeticiones.
-                    </option>
-                    <option value="total">
-                      Acumulación: sumar una cantidad total de actividad.
-                    </option>
-                    <option value="habit">
-                      Frecuencia: completar una actividad X veces.
-                    </option>
+                  <option value="mark">
+  Repeticiones: alcanzar un número de repeticiones.
+</option>
+
+<option value="total">
+  Acumulación: sumar una cantidad total de actividad.
+</option>
+
+<option value="habit">
+  Frecuencia: completar una actividad X veces.
+</option>
                   </select>
                 </label>
 
